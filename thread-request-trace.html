@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ThreadHive — Create Thread Request Trace</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      min-height: 100vh;
+      padding: 40px 20px;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 1.6rem;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-bottom: 6px;
+      letter-spacing: -0.5px;
+    }
+    .subtitle {
+      text-align: center;
+      color: #64748b;
+      font-size: 0.85rem;
+      margin-bottom: 40px;
+    }
+
+    /* ── Layout ── */
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 80px 1fr;
+      gap: 0;
+      max-width: 1100px;
+      margin: 0 auto;
+      align-items: start;
+    }
+
+    .column {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    .col-label {
+      text-align: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      padding: 8px 16px;
+      border-radius: 6px;
+      margin-bottom: 20px;
+    }
+    .col-label.frontend { background: #1e3a5f; color: #60a5fa; }
+    .col-label.backend  { background: #1a3a2a; color: #4ade80; }
+    .col-label.middle   { /* spacer */ }
+
+    /* ── Step cards ── */
+    .step {
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 8px;
+      position: relative;
+      cursor: default;
+      transition: transform 0.15s, box-shadow 0.15s;
+      opacity: 0;
+      transform: translateY(10px);
+      animation: fadeIn 0.4s forwards;
+    }
+    .step:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+
+    /* frontend steps */
+    .step.fe {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-left: 3px solid #3b82f6;
+    }
+    /* backend steps */
+    .step.be {
+      background: #1a2e1a;
+      border: 1px solid #2d4a2d;
+      border-left: 3px solid #22c55e;
+    }
+
+    .step-num {
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+      opacity: 0.6;
+    }
+    .step.fe .step-num { color: #60a5fa; }
+    .step.be .step-num { color: #4ade80; }
+
+    .step-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: #f1f5f9;
+    }
+
+    .step-file {
+      font-size: 0.72rem;
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      color: #94a3b8;
+      margin-bottom: 8px;
+    }
+    .step-file span {
+      background: #0f172a;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    .step-body {
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+
+    .code {
+      background: #0d1117;
+      border: 1px solid #1e293b;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      font-size: 0.72rem;
+      color: #a5f3fc;
+      margin-top: 6px;
+      line-height: 1.6;
+      overflow-x: auto;
+    }
+    .code .kw  { color: #c084fc; }
+    .code .fn  { color: #60a5fa; }
+    .code .str { color: #86efac; }
+    .code .cm  { color: #4b5563; font-style: italic; }
+    .code .key { color: #fbbf24; }
+
+    /* ── Arrow column ── */
+    .arrows {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 62px;
+      gap: 0;
+    }
+
+    .arrow-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      opacity: 0;
+      animation: fadeIn 0.4s forwards;
+    }
+    .arrow-label {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      text-align: center;
+      padding: 3px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .arrow-label.req { background: #1e3a5f; color: #93c5fd; }
+    .arrow-label.res { background: #1a3a2a; color: #86efac; }
+
+    .arrow-line {
+      width: 2px;
+      background: #334155;
+      flex: 1;
+    }
+    .arrow-head {
+      font-size: 18px;
+      line-height: 1;
+      color: #475569;
+    }
+    .arrow-head.right { color: #3b82f6; }
+    .arrow-head.left  { color: #22c55e; }
+
+    /* ── HTTP pill ── */
+    .http-pill {
+      display: inline-block;
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 99px;
+      margin-right: 4px;
+      font-family: monospace;
+    }
+    .http-pill.post   { background: #1d4ed8; color: #bfdbfe; }
+    .http-pill.status { background: #15803d; color: #bbf7d0; }
+    .http-pill.err    { background: #991b1b; color: #fecaca; }
+
+    /* ── Return path card ── */
+    .return-section {
+      max-width: 1100px;
+      margin: 30px auto 0;
+    }
+    .return-banner {
+      text-align: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: #4ade80;
+      margin-bottom: 16px;
+      position: relative;
+    }
+    .return-banner::before,
+    .return-banner::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      width: 40%;
+      height: 1px;
+      background: #1e3a2a;
+    }
+    .return-banner::before { left: 0; }
+    .return-banner::after  { right: 0; }
+
+    .return-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .return-card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-top: 2px solid #22c55e;
+      border-radius: 10px;
+      padding: 14px;
+      opacity: 0;
+      animation: fadeIn 0.4s forwards;
+    }
+    .return-card .step-num { color: #4ade80; }
+
+    /* ── Summary flow ── */
+    .summary {
+      max-width: 1100px;
+      margin: 36px auto 0;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 24px;
+      opacity: 0;
+      animation: fadeIn 0.4s forwards;
+      animation-delay: 2.8s;
+    }
+    .summary h2 {
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: #64748b;
+      margin-bottom: 16px;
+    }
+    .flow-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .flow-box {
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .flow-box.fe-box  { background: #1e3a5f; color: #93c5fd; }
+    .flow-box.be-box  { background: #1a3a2a; color: #86efac; }
+    .flow-box.db-box  { background: #3b1f00; color: #fbbf24; }
+    .flow-arrow { color: #475569; font-size: 1rem; }
+
+    /* ── Animations ── */
+    @keyframes fadeIn {
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* stagger delays */
+    .step:nth-child(1)  { animation-delay: 0.1s; }
+    .step:nth-child(2)  { animation-delay: 0.4s; }
+    .step:nth-child(3)  { animation-delay: 0.7s; }
+    .step:nth-child(4)  { animation-delay: 1.0s; }
+    .arrow-block:nth-child(1) { animation-delay: 0.25s; }
+    .arrow-block:nth-child(2) { animation-delay: 0.95s; }
+    .return-card:nth-child(1) { animation-delay: 1.4s; }
+    .return-card:nth-child(2) { animation-delay: 1.7s; }
+    .return-card:nth-child(3) { animation-delay: 2.0s; }
+
+    /* ── Legend ── */
+    .legend {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      margin-bottom: 32px;
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: #94a3b8;
+    }
+    .legend-dot {
+      width: 10px; height: 10px;
+      border-radius: 2px;
+    }
+    .legend-dot.fe { background: #3b82f6; }
+    .legend-dot.be { background: #22c55e; }
+    .legend-dot.db { background: #f59e0b; }
+  </style>
+</head>
+<body>
+
+  <h1>ThreadHive — Create Thread: Request Trace</h1>
+  <p class="subtitle">Full round-trip: UI interaction → Redux → HTTP → Express → MongoDB → back</p>
+
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot fe"></div> Frontend (React/Redux)</div>
+    <div class="legend-item"><div class="legend-dot be"></div> Backend (Express)</div>
+    <div class="legend-item"><div class="legend-dot db"></div> Database (MongoDB)</div>
+  </div>
+
+  <!-- ── OUTBOUND ── -->
+  <div class="layout">
+
+    <!-- LEFT: Frontend steps -->
+    <div class="column">
+      <div class="col-label frontend">Frontend</div>
+
+      <!-- Step 1 -->
+      <div class="step fe">
+        <div class="step-num">Step 1</div>
+        <div class="step-title">User submits the form</div>
+        <div class="step-file"><span>CreateThreadForm.jsx:39</span></div>
+        <div class="step-body">
+          User fills in <strong>title</strong>, <strong>content</strong>, and picks a <strong>subreddit</strong>. Clicking <em>Post Thread</em> calls <code>handleSubmit()</code>.
+          If a new community was typed, it creates the subreddit first (separate dispatch), then uses the returned <code>_id</code>.
+          <div class="code">
+<span class="kw">await</span> <span class="fn">dispatch</span>(<br>
+&nbsp;&nbsp;<span class="fn">createThreadThunk</span>({ title, content, subreddit })<br>
+)
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2 -->
+      <div class="step fe">
+        <div class="step-num">Step 2</div>
+        <div class="step-title">Redux async thunk fires</div>
+        <div class="step-file"><span>threadListSlice.js:30</span></div>
+        <div class="step-body">
+          <code>createThreadThunk</code> is a <code>createAsyncThunk</code>. It wraps the service call and handles errors via <code>thunkAPI.rejectWithValue</code>.
+          <div class="code">
+<span class="fn">createAsyncThunk</span>(<span class="str">'threads/createThread'</span>,<br>
+&nbsp;&nbsp;<span class="kw">async</span> (data, thunkAPI) =&gt; {<br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">return await</span> <span class="fn">createThread</span>(data);<br>
+&nbsp;&nbsp;}<br>
+)
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3 -->
+      <div class="step fe">
+        <div class="step-num">Step 3</div>
+        <div class="step-title">Service layer sends HTTP request</div>
+        <div class="step-file"><span>threadService.js:23</span> · <span>axiosInstance.js:3</span></div>
+        <div class="step-body">
+          <code>createThread()</code> calls axios with the JWT attached:
+          <div class="code">
+<span class="fn">axiosInstance</span>.<span class="fn">post</span>(<br>
+&nbsp;&nbsp;THREAD_API.<span class="key">CREATE</span>, <span class="cm">// '/threads'</span><br>
+&nbsp;&nbsp;data,<br>
+&nbsp;&nbsp;{ headers: <span class="fn">getAuthHeaders</span>() }<br>
+)<br>
+<span class="cm">// Authorization: Bearer &lt;token from localStorage&gt;</span><br>
+<span class="cm">// baseURL: http://localhost:5000/api</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MIDDLE: arrows -->
+    <div class="arrows">
+      <!-- Down arrow (request) -->
+      <div class="arrow-block" style="height:280px; margin-top: 40px;">
+        <div class="arrow-label req">POST /api/threads</div>
+        <div class="arrow-line" style="height:230px;"></div>
+        <div class="arrow-head right">▼</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Backend steps -->
+    <div class="column">
+      <div class="col-label backend">Backend</div>
+
+      <!-- Step 4 -->
+      <div class="step be">
+        <div class="step-num">Step 4</div>
+        <div class="step-title">authHandler middleware</div>
+        <div class="step-file"><span>authHandler.js:8</span> · <span>routes/threads.js:16</span></div>
+        <div class="step-body">
+          Every thread route runs <code>authHandler</code> first. It:
+          <br>① Strips <code>Bearer </code> from the header
+          <br>② Verifies the JWT with <code>JWT_SECRET</code>
+          <br>③ Fetches the user from MongoDB
+          <br>④ Attaches <code>req.user = &#123; userId &#125;</code> and calls <code>next()</code>
+          <div class="code">
+<span class="kw">const</span> decoded = jwt.<span class="fn">verify</span>(token, process.env.<span class="key">JWT_SECRET</span>);<br>
+<span class="kw">const</span> user = <span class="kw">await</span> User.<span class="fn">findById</span>(decoded.userId);<br>
+req.user = { userId: user._id };<br>
+<span class="fn">next</span>(); <span class="cm">// → controller</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 5 -->
+      <div class="step be">
+        <div class="step-num">Step 5</div>
+        <div class="step-title">Controller validates &amp; delegates</div>
+        <div class="step-file"><span>threadController.js:31</span></div>
+        <div class="step-body">
+          Reads <code>title</code>, <code>content</code>, <code>subreddit</code> from <code>req.body</code>. Gets <code>author</code> from <code>req.user.userId</code> (set by middleware). Throws 400 if any field is missing.
+          <div class="code">
+<span class="kw">const</span> { title, content, subreddit } = req.body;<br>
+<span class="kw">const</span> author = req.user.userId;<br>
+<span class="kw">if</span> (!title || !content || !subreddit)<br>
+&nbsp;&nbsp;<span class="kw">throw</span> <span class="fn">createAppError</span>(<span class="str">"..."</span>, 400);<br>
+<span class="kw">const</span> thread = <span class="kw">await</span> <span class="fn">createNewThread</span>(...);
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 6 -->
+      <div class="step be" style="border-left-color: #f59e0b;">
+        <div class="step-num" style="color:#fbbf24;">Step 6 — Database</div>
+        <div class="step-title">Service writes to MongoDB</div>
+        <div class="step-file"><span>threadService.js:27</span> · <span>models/Thread.js</span></div>
+        <div class="step-body">
+          Saves the new Thread document, then immediately re-fetches it with <code>.populate()</code> so the response contains full author name and subreddit details — not bare ObjectIds.
+          <div class="code">
+<span class="kw">const</span> newThread = <span class="kw">new</span> <span class="fn">Thread</span>({ title, content, author, subreddit });<br>
+<span class="kw">await</span> newThread.<span class="fn">save</span>();<br><br>
+<span class="cm">// re-fetch with joins</span><br>
+<span class="kw">return</span> Thread.<span class="fn">findById</span>(newThread._id)<br>
+&nbsp;&nbsp;.<span class="fn">populate</span>({ path: <span class="str">'author'</span>, select: <span class="str">'name'</span> })<br>
+&nbsp;&nbsp;.<span class="fn">populate</span>({ path: <span class="str">'subreddit'</span>, select: <span class="str">'name description'</span> });
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── RETURN PATH ── -->
+  <div class="return-section">
+    <div class="return-banner">↩ &nbsp;Response travels back&nbsp; ↩</div>
+    <div class="return-grid">
+
+      <div class="return-card">
+        <div class="step-num">Step 7 — Backend Response</div>
+        <div class="step-title">Controller sends 201</div>
+        <div class="step-file"><span>threadController.js:45</span></div>
+        <div class="step-body">
+          <span class="http-pill status">201 Created</span>
+          <div class="code">
+{<br>
+&nbsp;&nbsp;<span class="key">"success"</span>: <span class="kw">true</span>,<br>
+&nbsp;&nbsp;<span class="key">"data"</span>: {<br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="key">"_id"</span>: <span class="str">"..."</span>,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="key">"title"</span>: <span class="str">"..."</span>,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="key">"author"</span>: { <span class="key">"name"</span>: <span class="str">"..."</span> },<br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="key">"subreddit"</span>: { <span class="key">"name"</span>: <span class="str">"..."</span> }<br>
+&nbsp;&nbsp;}<br>
+}
+          </div>
+        </div>
+      </div>
+
+      <div class="return-card">
+        <div class="step-num">Step 8 — Thunk Resolves</div>
+        <div class="step-title">Redux state updated</div>
+        <div class="step-file"><span>threadListSlice.js:89</span></div>
+        <div class="step-body">
+          The <code>createThreadThunk.fulfilled</code> case fires. The reducer prepends the new thread to the top of the list — <strong>no refetch needed</strong>.
+          <div class="code">
+.<span class="fn">addCase</span>(createThreadThunk.fulfilled,<br>
+&nbsp;&nbsp;(state, action) =&gt; {<br>
+&nbsp;&nbsp;&nbsp;&nbsp;state.threads.<span class="fn">unshift</span>(action.payload);<br>
+&nbsp;&nbsp;}<br>
+)
+          </div>
+        </div>
+      </div>
+
+      <div class="return-card">
+        <div class="step-num">Step 9 — UI Updates</div>
+        <div class="step-title">Form closes, list re-renders</div>
+        <div class="step-file"><span>CreateThreadForm.jsx:81</span></div>
+        <div class="step-body">
+          The component checks the action result. On success it calls <code>onClose()</code>. The home page re-renders automatically because Redux state changed — the new thread appears at the top.
+          <div class="code">
+<span class="kw">if</span> (createThreadThunk.fulfilled.<span class="fn">match</span>(result)) {<br>
+&nbsp;&nbsp;<span class="fn">onClose</span>(); <span class="cm">// closes modal</span><br>
+} <span class="kw">else</span> {<br>
+&nbsp;&nbsp;<span class="fn">alert</span>(<span class="str">"Failed to create thread."</span>);<br>
+}
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── SUMMARY FLOW ── -->
+  <div class="summary">
+    <h2>Full data flow</h2>
+    <div class="flow-row">
+      <div class="flow-box fe-box">CreateThreadForm</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box fe-box">createThreadThunk</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box fe-box">threadService.createThread()</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box fe-box">axiosInstance POST /api/threads</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box be-box">authHandler (JWT verify)</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box be-box">threadController.createThread()</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box be-box">threadService.createNewThread()</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box db-box">Thread.save() + populate()</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box be-box">201 JSON response</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box fe-box">fulfilled → state.threads.unshift()</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box fe-box">onClose() + list re-renders</div>
+    </div>
+  </div>
+
+</body>
+</html>
